@@ -65,8 +65,8 @@ notifier:
 	mail:
 		enabled: true
 		mailer: null # Nette\Mail\Mailer service, autowired by default
-		from: Notifier <notifier@example.com>
-		subjectPrefix: "[Production] "
+		from: Notifier <notifier@example.com> # sender of e-mails without the From header, required unless notifications set it
+		subjectPrefix: "[Production] " # prefix of the subject of default e-mails
 
 	# Channels used by notifications without channels, by the notification importance (checked against the configured channels)
 	channelPolicy:
@@ -293,7 +293,7 @@ final class OrderNotifier
 
 ### E-mails
 
-E-mails are sent by the `Nette\Mail\Mailer` service, so the `mail` section of the Nette configuration applies. The e-mail contains the subject, the content and the exception of the notification as plain text. A notification can create its own message, e.g. with an HTML body rendered by Latte, by implementing `Contributte\Notifier\Mail\MailNotification`. The sender is added by the channel, if the message has none.
+E-mails are sent by the `Nette\Mail\Mailer` service, so the `mail` section of the Nette configuration applies. The channel works like the e-mail channel of Symfony Notifier: by default, `MailMessage::fromNotification()` creates a plain text e-mail with the subject, the content and the exception of the notification. A notification can create its own message, e.g. with an HTML body rendered by Latte, by implementing `Contributte\Notifier\Mail\MailNotification` (the counterpart of Symfony's `EmailNotificationInterface`, returning a `Nette\Mail\Message`); returning `null` falls back to the default message. The channel adds the sender (`mail.from`) and the recipient, if the message has none; an e-mail without any sender is not sent. The only e-mail transport is `nette-mail` (`email/nette-mail` in the channel policy), other transport names are rejected.
 
 ```php
 use Contributte\Notifier\Mail\MailNotification;
@@ -307,7 +307,6 @@ final class OrderShippedNotification extends Notification implements MailNotific
 	public function asMailMessage(EmailRecipientInterface $recipient, ?string $transport = null): Message
 	{
 		return (new Message())
-			->addTo($recipient->getEmail())
 			->setSubject($this->getSubject())
 			->setHtmlBody('<p>' . htmlspecialchars($this->getContent()) . '</p>');
 	}

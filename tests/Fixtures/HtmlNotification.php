@@ -10,10 +10,13 @@ use Symfony\Component\Notifier\Recipient\EmailRecipientInterface;
 final class HtmlNotification extends Notification implements MailNotification
 {
 
-	public function asMailMessage(EmailRecipientInterface $recipient, string|null $transport = null): Message
+	public function asMailMessage(EmailRecipientInterface $recipient, string|null $transport = null): Message|null
 	{
+		if ($this->getContent() === '') {
+			return null;
+		}
+
 		return (new Message())
-			->addTo($recipient->getEmail())
 			->setSubject($this->getSubject())
 			->setHtmlBody('<p>' . htmlspecialchars($this->getContent()) . '</p>');
 	}

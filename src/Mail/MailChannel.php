@@ -2,9 +2,9 @@
 
 namespace Contributte\Notifier\Mail;
 
-use Nette\Mail\Message;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Notifier\Channel\ChannelInterface;
+use Symfony\Component\Notifier\Exception\InvalidArgumentException;
 use Symfony\Component\Notifier\Exception\LogicException;
 use Symfony\Component\Notifier\Notification\Notification;
 use Symfony\Component\Notifier\Recipient\EmailRecipientInterface;
@@ -12,18 +12,21 @@ use Symfony\Component\Notifier\Recipient\RecipientInterface;
 use Symfony\Component\Notifier\Transport\TransportInterface;
 
 /**
- * Notifier channel sending notifications as e-mails by nette/mail
+ * Notifier channel sending notifications as e-mails by nette/mail, counterpart of the Symfony Notifier e-mail channel
  */
 final class MailChannel implements ChannelInterface
 {
 
 	public function __construct(
-		private readonly TransportInterface $transport,
+		private readonly TransportInterface|null $transport = null,
 		private readonly MessageBusInterface|null $bus = null,
 		private readonly string|null $from = null,
 		private readonly string|null $subjectPrefix = null,
 	)
 	{
+		if ($transport === null && $bus === null) {
+			throw new LogicException(sprintf('"%s" needs a Transport or a Bus but both cannot be "null".', self::class));
+		}
 	}
 
 	public function notify(Notification $notification, RecipientInterface $recipient, string|null $transportName = null): void
@@ -37,15 +40,37 @@ final class MailChannel implements ChannelInterface
 			$mail = $notification->asMailMessage($recipient, $transportName);
 		}
 
-		$mail ??= $this->createMessage($notification, $recipient);
+		if ($mail !== null) {
+			$message = new MailMessage($mail, $notification);
+		} else {
+			$message = MailMessage::fromNotification($notification, $recipient);
+			if ($this->subjectPrefix !== null) {
+				$message->getMessage()->setSubject($this->subjectPrefix . $message->getSubject());
+			}
+		}
 
-		if ($this->from !== null && $mail->getFrom() === null) {
+		$mail = $message->getMessage();
+		// The header is checked instead of getFrom(), which ignores a From header set as a string
+		if ($mail->getHeader('From') === null) {
+			if ($this->from === null) {
+				throw new LogicException(sprintf('To send the "%s" notification by email, you must configure the "mail.from" option of the notifier extension, or set a "From" header in the "asMailMessage()" method.', get_debug_type($notification)));
+			}
+
 			$mail->setFrom($this->from);
 		}
 
-		$message = new MailMessage($mail, $notification, $transportName);
+		if ($mail->getHeader('To') === null) {
+			if ($recipient->getEmail() === '') {
+				throw new InvalidArgumentException(sprintf('"%s" needs a recipient e-mail address, it cannot be empty.', self::class));
+			}
+
+			$mail->addTo($recipient->getEmail());
+		}
+
+		$message->transport($transportName);
 
 		if ($this->bus === null) {
+			assert($this->transport !== null);
 			$this->transport->send($message);
 		} else {
 			$this->bus->dispatch($message);
@@ -54,22 +79,7 @@ final class MailChannel implements ChannelInterface
 
 	public function supports(Notification $notification, RecipientInterface $recipient): bool
 	{
-		return $recipient instanceof EmailRecipientInterface && $recipient->getEmail() !== '';
-	}
-
-	private function createMessage(Notification $notification, EmailRecipientInterface $recipient): Message
-	{
-		$subject = trim($notification->getEmoji() . ' ' . $notification->getSubject());
-		// The exception is available as a string even without symfony/error-handler
-		$parts = array_filter(
-			[trim($notification->getContent()), trim($notification->getExceptionAsString())],
-			static fn (string $part): bool => $part !== '',
-		);
-
-		return (new Message())
-			->addTo($recipient->getEmail())
-			->setSubject(($this->subjectPrefix ?? '') . $subject)
-			->setBody($parts !== [] ? implode("\n\n", $parts) : $notification->getSubject());
+		return $recipient instanceof EmailRecipientInterface;
 	}
 
 }

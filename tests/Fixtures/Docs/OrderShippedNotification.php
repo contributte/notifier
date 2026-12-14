@@ -13,7 +13,6 @@ final class OrderShippedNotification extends Notification implements MailNotific
 	public function asMailMessage(EmailRecipientInterface $recipient, ?string $transport = null): Message
 	{
 		return (new Message())
-			->addTo($recipient->getEmail())
 			->setSubject($this->getSubject())
 			->setHtmlBody('<p>' . htmlspecialchars($this->getContent()) . '</p>');
 	}
