@@ -200,7 +200,8 @@ final class NotifierExtension extends CompilerExtension
 				throw new LogicalException(sprintf('Notifier channel "%s" is already registered by its transports, choose another name of the custom channel.', $name));
 			}
 
-			if (is_string($channel) && str_starts_with($channel, '@')) {
+			// Reference to a service type (@App\Channel) is resolved by the DI container below
+			if (is_string($channel) && str_starts_with($channel, '@') && !str_contains($channel, '\\')) {
 				$channels[$name] = substr($channel, 1);
 
 				continue;

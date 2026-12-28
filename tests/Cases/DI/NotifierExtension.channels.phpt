@@ -3,6 +3,8 @@
 use Contributte\Notifier\Channel\ChannelLocator;
 use Contributte\Notifier\Exception\LogicalException;
 use Contributte\Tester\Toolkit;
+use Nette\DI\Container;
+use Nette\DI\ServiceCreationException;
 use Symfony\Component\Notifier\Notification\Notification;
 use Symfony\Component\Notifier\NotifierInterface;
 use Tester\Assert;
@@ -82,4 +84,52 @@ Toolkit::test(static function (): void {
 		LogicalException::class,
 		'Notifier channel "chat" is already registered by its transports, choose another name of the custom channel.',
 	);
+});
+
+// Custom channel given by a reference to a service type (class or interface) and by a method of a service
+Toolkit::test(static function (): void {
+	$references = [
+		'@Tests\Fixtures\MemoryChannel',
+		'@\Tests\Fixtures\MemoryChannel',
+		'@Symfony\Component\Notifier\Channel\ChannelInterface',
+		'@channels::offsetGet(memory)',
+	];
+
+	foreach ($references as $reference) {
+		$container = Containers::create('
+		notifier:
+			channels:
+				database: ' . $reference . '
+			channelPolicy:
+				medium: database
+		services:
+			memoryChannel: Tests\Fixtures\MemoryChannel
+			channels: ArrayObject([memory: @memoryChannel])
+		');
+
+		$container->getByType(NotifierInterface::class)->send((new Notification('Medium'))->importance(Notification::IMPORTANCE_MEDIUM));
+		Assert::count(1, $container->getByType(MemoryChannel::class)->notifications, $reference);
+	}
+});
+
+// Custom channel given by a reference to a service type which is missing or ambiguous
+Toolkit::test(static function (): void {
+	$create = static fn (string $reference, string $services): Closure => static fn (): Container => Containers::create('
+	notifier:
+		channels:
+			database: ' . $reference . '
+	services:
+		' . $services . '
+	');
+	$ambiguous = 'first: Tests\Fixtures\MemoryChannel
+		second: Tests\Fixtures\MemoryChannel';
+
+	Assert::exception($create('@Tests\Fixtures\MemoryChannel', '- stdClass'), ServiceCreationException::class, '%a%MemoryChannel%a%');
+	Assert::exception($create('@Tests\Fixtures\MemoryChannel', $ambiguous), ServiceCreationException::class, '%a%first, second');
+
+	// Name of the service is not ambiguous
+	$container = $create('@second', $ambiguous)();
+	$locator = $container->getService('notifier.channelLocator');
+	assert($locator instanceof ChannelLocator);
+	Assert::same($container->getService('second'), $locator->get('database'));
 });
