@@ -6,6 +6,7 @@ use Nette\Mail\Mailer;
 use Symfony\Component\Notifier\Event\FailedMessageEvent;
 use Symfony\Component\Notifier\Event\MessageEvent;
 use Symfony\Component\Notifier\Event\SentMessageEvent;
+use Symfony\Component\Notifier\Exception\InvalidArgumentException;
 use Symfony\Component\Notifier\Exception\LogicException;
 use Symfony\Component\Notifier\Message\MessageInterface;
 use Symfony\Component\Notifier\Message\SentMessage;
@@ -32,6 +33,11 @@ final class MailTransport implements TransportInterface
 			throw new LogicException(sprintf('The "%s" transport only supports instances of "%s" (instance of "%s" given).', $this, MailMessage::class, $message::class));
 		}
 
+		$transport = $message->getTransport();
+		if ($transport !== null && $transport !== (string) $this) {
+			throw new InvalidArgumentException(sprintf('The "%s" transport does not exist (available transports: "%s").', $transport, $this));
+		}
+
 		$this->dispatcher?->dispatch(new MessageEvent($message));
 
 		try {
@@ -50,7 +56,7 @@ final class MailTransport implements TransportInterface
 
 	public function supports(MessageInterface $message): bool
 	{
-		return $message instanceof MailMessage;
+		return $message instanceof MailMessage && in_array($message->getTransport(), [null, (string) $this], true);
 	}
 
 	public function __toString(): string

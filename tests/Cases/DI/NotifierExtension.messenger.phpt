@@ -13,6 +13,7 @@ use Symfony\Component\Notifier\NotifierInterface;
 use Symfony\Component\Notifier\Recipient\Recipient;
 use Symfony\Component\Notifier\TexterInterface;
 use Tester\Assert;
+use Tests\Fixtures\FakeMailer;
 use Tests\Fixtures\FakeTransport;
 use Tests\Toolkit\Containers;
 
@@ -49,6 +50,26 @@ Toolkit::test(static function (): void {
 		[MessageState::Sent, MessageState::Sent, MessageState::Sent, MessageState::Sent],
 		array_map(static fn ($logged): MessageState => $logged->state, $logger->getMessages()),
 	);
+});
+
+// E-mails are dispatched to the Messenger bus and handled
+Toolkit::test(static function (): void {
+	$container = Containers::create('
+	notifier:
+		mail:
+			enabled: true
+			from: notifier@example.com
+		messenger:
+			enabled: true
+	services:
+		- Tests\Fixtures\FakeMailer
+	', messenger: true);
+
+	$container->getByType(NotifierInterface::class)->send(new Notification('E-mail', ['email/nette-mail']), new Recipient('operator@example.com'));
+
+	$mails = $container->getByType(FakeMailer::class)->messages;
+	Assert::count(1, $mails);
+	Assert::same('E-mail', $mails[0]->getSubject());
 });
 
 // Custom bus
